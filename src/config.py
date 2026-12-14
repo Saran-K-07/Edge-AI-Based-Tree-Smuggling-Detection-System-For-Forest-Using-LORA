@@ -1,7 +1,7 @@
 """Configuration loading with defaults and deep merge.
 
-Paths in the config are resolved relative to the repository root, so the
-gateway behaves the same whether it is launched from cron, systemd, or a shell.
+Paths in the config are resolved relative to the repository root, so the node
+behaves the same whether it is launched from cron, systemd, or a shell.
 """
 from __future__ import annotations
 
@@ -44,16 +44,35 @@ DEFAULTS: dict = {
         "vote_window_s": 30,
         "min_votes": 3,
     },
+    "sensors": {
+        "simulate_interval_s": 30,
+        "fusion_delay_s": 0.8,
+        "trigger_cooldown_s": 30,
+        "vibration": {
+            "pin": "D17",
+            "active_low": True,
+            "debounce_ms": 5,
+            "threshold": 8,
+            "windows": 2,
+            "cooldown_s": 60,
+        },
+        "sound": {
+            "pin": "D27",
+            "active_high": True,
+            "ratio_threshold": 0.35,
+            "windows": 2,
+            "cooldown_s": 60,
+        },
+    },
+    "link": {
+        "ack_timeout_s": 12.0,
+        "retries": 5,
+        "heartbeat_interval_s": 900,
+    },
     "alerts": {
-        "sms_enabled": False,
-        "sim800_port": "/dev/serial0",
-        "sim800_baud": 9600,
-        "phone_numbers": [],
         "webhook_url": "",
         "cooldown_s": 180,
         "alert_unconfirmed": False,
-        "low_battery_v": 11.8,
-        "low_battery_cooldown_s": 21600,
     },
     "vision": {
         "periodic_interval_s": 15,
@@ -65,13 +84,8 @@ DEFAULTS: dict = {
         "snapshot_dir": "data/events",
     },
     "dashboard": {"enabled": True, "host": "0.0.0.0", "port": 5000},
-    "gateway": {"node_id": "G1"},
-    "simulate": {
-        "lora": False,
-        "vision": False,
-        "vibe_interval_s": 25,
-        "heartbeat_interval_s": 300,
-    },
+    "node": {"node_id": "N1"},
+    "simulate": {"lora": False, "vision": False, "sensors": False},
 }
 
 

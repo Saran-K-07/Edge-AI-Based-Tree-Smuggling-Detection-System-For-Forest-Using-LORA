@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print LoRa packets received by the gateway radio (range / link testing).
+"""Print LoRa packets received by the edge node radio (range / link testing).
 
     python scripts/lora_sniff.py --config config.yaml
 """
@@ -20,10 +20,13 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", default="config.yaml")
     parser.add_argument("--seconds", type=float, default=0, help="0 = forever")
+    parser.add_argument("--simulate", action="store_true")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
-    link = LoraLink(cfg)
+    if args.simulate:
+        cfg.simulate.lora = True
+    link = LoraLink(cfg, simulate=bool(cfg.simulate.lora))
     link.start()
     print("listening for packets (Ctrl+C to stop)")
     deadline = time.monotonic() + args.seconds if args.seconds else None

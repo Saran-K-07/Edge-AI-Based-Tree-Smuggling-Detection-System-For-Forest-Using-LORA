@@ -43,3 +43,39 @@ def test_duplicate_suppression_and_expiry():
     assert dedup.is_duplicate(first, now=120.0) is False
     # Different nodes do not share de-duplication state.
     assert dedup.is_duplicate(Packet(kind="VIB", node_id="N9", seq=1), now=3.0) is False
+
+
+def test_alert_packet_roundtrip():
+    original = Packet(
+        kind="ALERT",
+        node_id="N1",
+        seq=9,
+        label="logging",
+        score=0.873,
+        sensors="VS",
+        uptime_s=120,
+    )
+    decoded = Packet.decode(original.encode())
+    assert decoded is not None
+    assert decoded.kind == "ALERT"
+    assert decoded.label == "logging"
+    assert abs(decoded.score - 0.873) < 1e-9
+    assert decoded.sensors == "VS"
+    assert decoded.ok is None
+
+
+def test_ack_packet_roundtrip():
+    ack = Packet(kind="ACK", node_id="B1", ack_seq=9, ok=True)
+    decoded = Packet.decode(ack.encode())
+    assert decoded is not None
+    assert decoded.kind == "ACK"
+    assert decoded.ack_seq == 9
+    assert decoded.ok is True
+
+    failed = Packet.decode(Packet(kind="ACK", node_id="B1", ack_seq=3, ok=False).encode())
+    assert failed is not None
+    assert failed.ok is False
+
+
+def test_rejects_invalid_ack_flag():
+    assert Packet.decode(b'{"m":"TS1","t":"ACK","i":"B1","a":1,"o":2}') is None

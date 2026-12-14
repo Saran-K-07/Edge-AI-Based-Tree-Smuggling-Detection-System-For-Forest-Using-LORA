@@ -1,8 +1,8 @@
 """USB camera capture with a cheap motion gate.
 
 The Pi 3B cannot run a vision model on every frame, so a background thread
-captures at a modest rate and computes a downscaled frame difference. The
-gateway only invokes the classifier when motion or a vibration trigger occurs.
+captures at a modest rate and computes a downscaled frame difference. The node
+only invokes the classifier when motion or a sensor trigger occurs.
 """
 from __future__ import annotations
 

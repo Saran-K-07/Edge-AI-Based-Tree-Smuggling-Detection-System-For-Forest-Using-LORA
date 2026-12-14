@@ -97,6 +97,24 @@ class EventStore:
             ).fetchone()
         return dict(row) if row else None
 
+    def update_meta(self, event_id: int, updates: dict[str, Any]) -> None:
+        """Merge keys into an event's JSON metadata."""
+        event = self.get(event_id)
+        if not event:
+            return
+        meta = {}
+        if event.get("meta"):
+            try:
+                meta = json.loads(event["meta"])
+            except ValueError:
+                meta = {}
+        meta.update(updates)
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE events SET meta = ? WHERE id = ?",
+                (json.dumps(meta), event_id),
+            )
+
     def today_counts(self) -> dict[str, int]:
         start = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
         with self._connect() as conn:

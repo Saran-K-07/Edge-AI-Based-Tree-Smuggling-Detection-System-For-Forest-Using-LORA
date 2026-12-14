@@ -1,42 +1,29 @@
 # Hardware Build Guide
 
 This document covers the physical build: power distribution, pin maps, sensor
-calibration, and the bench test sequence. Read it fully before connecting the
-12 V pack.
+calibration, and the bench test sequence.
 
 > **Safety:** a 12 V SLA battery can deliver hundreds of amps into a short.
-> Fuse every branch, connect the fuse at the battery positive terminal, and
-> never work on wiring with the pack connected.
+> Fuse every branch at the battery positive terminal and never work on wiring
+> with the pack connected.
 
 ## 1. System topology
 
 ```
-                 12 V SLA battery (fused)
-                    │
-        ┌───────────┼───────────────────────────────┐
-        │           │                               │
-   charge controller                     ┌──────────┴──────────┐
-        ▲                                │  buck 5.1 V / 3 A   │
-   solar panel                           └──────────┬──────────┘
-                                                     │
-                                          Pi 3B (micro-USB power)
-                                          ├── USB camera
-                                          ├── Ra-02 (3.3 V)
-                                          └── SIM800L ← buck 4.0 V / 2 A
-
-   Remote node (separate enclosure):
-   12 V pack ── buck 5 V / 1 A ── Pico VSYS
-                             ├── Ra-02 (3.3 V from Pico)
-                             ├── SW-18010P (GP15)
-                             └── battery divider (GP26)
+ Pi 3B edge node (region)                     Pico base (ranger post)
+ ┌──────────────────────────────┐             ┌──────────────────────────────┐
+ │ USB camera                   │             │ Ra-02 RX                     │
+ │ SW-18010P  -> GPIO17         │   433 MHz   │   ↓                          │
+ │ KY-037 DO  -> GPIO27         │  ┌────────┐ │ SIM800L (UART0) -> SMS       │
+ │ Ra-02 TX/RX <────────────────┼──┤ LoRa   ├─┼─> ACK back to node          │
+ │ 12 V -> 5.1 V buck -> Pi     │  └────────┘ │ 5 V buck / USB + 4 V SIM buck│
+ └──────────────────────────────┘             └──────────────────────────────┘
 ```
 
-Use separate buck converters for the Pi and the SIM800L. The SIM800L draws
-2 A bursts during transmission; sharing a rail with the Pi will brown out both.
+The Pi does the sensing and AI; the Pico is an always-on, low-power SMS relay.
+Keep the base at a ranger post with reliable power and 2G coverage.
 
-## 2. LoRa radio settings
-
-Both ends must match exactly:
+## 2. LoRa settings (both ends)
 
 | Setting | Value |
 |---|---|
@@ -47,69 +34,14 @@ Both ends must match exactly:
 | Sync word | 0x12 (private) |
 | CRC | on |
 | Preamble | 8 |
+| TX power | 17 dBm |
 
 Ra-02 is **3.3 V only**. Never feed 5 V to VCC or logic pins. Fit the antenna
-before transmitting — transmitting without one can damage the PA.
+before transmitting.
 
-## 3. Pico node wiring
+## 3. Pi edge node wiring
 
-### 3.1 Ra-02 → Pico
-
-| Ra-02 | Pico pin | GPIO |
-|---|---|---|
-| 3.3V | 36 (3V3 OUT) | — |
-| GND | 38 (GND) | — |
-| SCK | 4 | GP2 |
-| MOSI | 5 | GP3 |
-| MISO | 6 | GP4 |
-| NSS | 7 | GP5 |
-| RESET | 9 | GP6 |
-| DIO0 | 10 | GP7 (optional, not used) |
-| ANT | — | 433 MHz antenna |
-
-Add a 100 µF electrolytic + 100 nF ceramic across 3.3 V/GND near the Ra-02 if
-the link resets during transmit.
-
-### 3.2 Vibration sensor (SW-18010P)
-
-Bare switch:
-
-```
-SW-18010P leg 1 ──── GND
-SW-18010P leg 2 ──── GP15 (pin 20), internal pull-up enabled
-```
-
-Each shock closes the switch and pulls GP15 low. Set `SENSOR_ACTIVE_LOW = True`,
-`SENSOR_PULL = "up"`.
-
-Comparator module (LM393, adjustable sensitivity): `VCC → 3V3`, `GND → GND`,
-`DO → GP15`, `SENSOR_ACTIVE_LOW = False`, `SENSOR_PULL = "down"`.
-
-Mount the sensor rigidly to the trunk or a post — not to loose foliage, which
-will produce constant false pulses in wind.
-
-### 3.3 Battery sense (12 V pack)
-
-```
-12 V+ ── 10 kΩ ──┬── GP26 / ADC0 (pin 31)
-                 │
-               2.7 kΩ
-                 │
-                GND
-```
-
-Ratio = (10 + 2.7) / 2.7 = **4.70**, so 14.4 V reads 3.06 V at the ADC. Set
-`BATTERY_ADC_PIN = 26`, `BATTERY_DIVIDER = 4.70`. Add a 100 nF cap from GP26 to
-GND. If you measure Pico VSYS instead, set pin 3 and divider 3.0.
-
-### 3.4 Node power
-
-`12 V+ → buck (5 V) → VSYS (pin 39)`, `12 V− → GND`. Do not feed the 3V3 pin.
-Set the buck to 5.0 V before connecting the Pico and verify with a meter.
-
-## 4. Pi gateway wiring
-
-### 4.1 Ra-02 → Raspberry Pi 3B
+### 3.1 Ra-02 → Raspberry Pi 3B
 
 | Ra-02 | Pi physical pin | Pi GPIO |
 |---|---|---|
@@ -123,129 +55,199 @@ Set the buck to 5.0 V before connecting the Pico and verify with a meter.
 | DIO0 | 18 | GPIO24 (optional) |
 | ANT | — | 433 MHz antenna |
 
-The driver polls IRQ flags, so DIO0 does not need to be connected.
+Add 100 µF + 100 nF across the Ra-02 3.3 V/GND pins near the module. The driver
+polls IRQ flags, so DIO0 is not required.
 
-### 4.2 SIM800L → Pi
+### 3.2 Vibration switch (SW-18010P)
+
+```
+SW-18010P leg 1 ──── GND
+SW-18010P leg 2 ──── GPIO17 (pin 11), internal pull-up
+```
+
+Add a 100 nF capacitor from GPIO17 to GND for contact debounce. The switch is
+passive, so GPIO17 never sees more than 3.3 V. Set `active_low: true`,
+`pin: D17`.
+
+Mount the switch rigidly to the trunk, post, or fence the node protects — not to
+loose branches.
+
+### 3.3 Sound sensor (KY-037)
+
+The KY-037 has an analog output (`AO`) and a comparator digital output (`DO`).
+The Pi 3B has no ADC, so use `DO`:
+
+| KY-037 | Pi pin |
+|---|---|
+| VCC | 1 or 17 (3V3) — powering at 3.3 V keeps DO at a safe level |
+| GND | 9 (GND) |
+| DO  | GPIO27 (pin 13) |
+| AO  | not connected (Pi has no ADC) |
+
+Turn the potentiometer until the module's DO LED is off in ambient forest noise,
+then let the node's `ratio_threshold` handle the rest. `active_high` is true for
+the common LM393 boards. If your board's DO idles high, set `active_high: false`.
+
+Sampling the digital output at 200 Hz and measuring the active fraction is more
+useful than an analog envelope: a chainsaw produces sustained high energy,
+while a single twig snap does not.
+
+### 3.4 Camera
+
+Any UVC USB camera works. Plug it in and check `ls /dev/video0`. Aim it down a
+trail or clearing at 2-3 m height. A plain camera is poor at night; add an IR
+illuminator if you need 24 h coverage.
+
+### 3.5 Node power
+
+Preferred: 5.1 V / 3 A buck into the Pi micro-USB power port. If you feed the
+5 V GPIO pins instead, fuse the feed and never back-feed micro-USB at the same
+time. The Pi 3B idles near 3.5 W and reaches 5-6 W with camera and inference.
+
+## 4. Pico base wiring
+
+### 4.1 Ra-02 → Pico
+
+| Ra-02 | Pico pin | GPIO |
+|---|---|---|
+| 3.3V | 36 (3V3 OUT) | — |
+| GND | 38 (GND) | — |
+| SCK | 4 | GP2 |
+| MOSI | 5 | GP3 |
+| MISO | 6 | GP4 |
+| NSS | 7 | GP5 |
+| RESET | 9 | GP6 |
+| DIO0 | 10 | GP7 (optional, not used) |
+| ANT | — | 433 MHz antenna |
+
+### 4.2 SIM800L → Pico
 
 | SIM800L | Connection |
 |---|---|
-| VCC | Buck output set to **4.0 V**, 2 A capable |
-| GND | Common ground (buck negative, Pi GND) |
-| TXD | Pi pin 10 (GPIO15 / RXD) |
-| RXD | Pi pin 8 (GPIO14 / TXD) through a divider: 1 kΩ series, 2 kΩ to GND |
+| VCC | Dedicated buck set to **4.0 V**, 2 A capable |
+| GND | Common ground with the Pico |
+| TXD | Pico GP1 (UART0 RX) |
+| RXD | Pico GP0 (UART0 TX) through a divider: 1 kΩ series, 2 kΩ to GND |
+| ANT | GSM antenna, away from the LoRa antenna |
 
-Add a 1000 µF low-ESR capacitor across VCC/GND at the SIM800L, plus 100 nF.
-Place the antenna away from the Pi and camera. Keep the SIM card tray accessible.
+Add a **1000 µF low-ESR** capacitor plus 100 nF across VCC/GND at the module.
+The SIM800L draws 2 A bursts; without the capacitor and a stiff supply it will
+brown out, reset, or fail to register. Never power it from the Pico 3V3 pin or
+USB alone.
 
-Enable the UART:
+### 4.3 Buzzer and LED
 
-```bash
-sudo raspi-config
-# Interface Options -> Serial Port
-#   login shell over serial: No
-#   serial port hardware:   Yes
+```
+GP15 ── 1 kΩ ── base of 2N2222 ── buzzer ── 5 V (or 3.3 V)
+                                 emitter ── GND
+                                 flyback diode across the buzzer
 ```
 
-Verify with `ls -l /dev/serial0` and a terminal at 9600 baud (`minicom -D /dev/serial0`),
-then send `AT` — expect `OK`.
+A small piezo buzzer can be driven directly from GP15 through 100 Ω; use the
+transistor for a magnetic buzzer or a louder unit.
 
-### 4.3 Camera
+`GP25 ── 330 Ω ── LED ── GND` for status.
 
-Any UVC USB camera works. Plug it into the Pi and check `ls /dev/video0`.
-Use `camera.index: 0` in `config.yaml`; run `v4l2-ctl --list-devices` if there
-are several. Mount the camera 2-3 m high, angled down a trail or clearing.
+### 4.4 Base power
 
-### 4.4 Pi power
+The base is usually at a post with mains or a larger solar setup:
 
-Preferred: 5.1 V / 3 A buck into the Pi micro-USB power port. If you feed the
-5 V GPIO pins instead, fuse the feed and never back-feed the micro-USB at the
-same time. The Pi 3B alone idles around 3.5 W and reaches 5-6 W with camera and
-inference.
+- 5 V 2 A adapter → Pico VSYS (pin 39), or USB.
+- Separate 4.0 V 2 A buck → SIM800L.
+- Common ground between both supplies.
+
+Optionally add a 12 V 7 Ah battery + 10 W panel for a standalone base; the Pico
+and modem average well under 1 W between SMS bursts.
 
 ## 5. Power budget and solar sizing
 
 | Load | Average | Peak |
 |---|---|---|
-| Pico node (LoRa idle + sensor) | 0.10-0.15 W | 0.6 W during TX |
 | Pi 3B + camera + inference | 3.5-6 W | 7 W |
-| SIM800L (registered, idle) | ~0.08 W | 8 W during TX |
+| Pico base | ~0.1 W | 0.15 W |
+| SIM800L (registered) | ~0.1 W | 8 W during SMS |
 
-**Pico node:** ~3 Wh/day. A 5 W panel and 7 Ah 12 V battery give weeks of
-autonomy.
+**Pi node:** 100-145 Wh/day. Plan a **60-100 W panel and a 40-60 Ah 12 V
+battery** for 2-3 cloudy days. Use an MPPT/PWM controller above the panel
+current and a low-voltage disconnect.
 
-**Pi gateway:** ~100-145 Wh/day. Plan a **60-100 W panel and a 40-60 Ah 12 V
-battery** for 2-3 cloudy days. If that is too large, duty-cycle the gateway
-(power it only during high-risk hours) or move to a Pi Zero 2 W later.
+**Base:** mains is simplest. On solar, a 10 W panel and 7 Ah battery are ample.
 
-Use an MPPT or PWM charge controller rated above the panel current, and a low
-voltage disconnect to protect the battery from deep discharge.
+If the Pi node power budget is too large, duty-cycle it (run only during
+high-risk hours) or move to a Pi Zero 2 W later.
 
 ## 6. Calibration
 
-### 6.1 Vibration threshold
+### 6.1 Vibration
 
-1. Open the Pico REPL and watch the pulse count with the node installed.
-2. Leave it for 10 minutes in normal wind. Note the highest per-second count.
-3. Trigger it the way a real threat would (tap the trunk rhythmically, run a
-   small saw nearby) and note the counts.
-4. Set `VIB_THRESHOLD` roughly midway, and require `VIB_WINDOWS = 2` consecutive
-   seconds. Raise the threshold in windy sites.
+1. Install the node and open the Pi log.
+2. Leave it for 10 minutes in normal wind; note the highest pulses/second.
+3. Tap the trunk rhythmically and note the counts.
+4. Set `sensors.vibration.threshold` between the two, keep `windows: 2`, and
+   raise it in windy sites.
 
-### 6.2 Camera motion gate
+### 6.2 Sound (KY-037)
 
-Run the gateway and watch `[vision]` lines. `camera.motion_threshold` is the mean
-absolute difference on a 64×64 grayscale frame. Indoor scenes may need 2-4;
-windy forest scenes often need 8-15. Too low means constant inference; too high
-means missed events.
+1. In ambient conditions, turn the pot until the DO LED just turns off.
+2. Run a saw or play a chainsaw recording at realistic distance.
+3. Observe the duty ratio in the log. Set `ratio_threshold` between ambient and
+   saw values (start at 0.35), with `windows: 2`.
+4. If the board idles high, set `active_high: false`.
 
-### 6.3 Detector threshold
+### 6.3 Fusion and cooldowns
+
+`sensors.fusion_delay_s: 0.8` lets vibration and sound join one burst.
+`sensors.trigger_cooldown_s: 30` prevents repeat bursts. `alerts.cooldown_s`
+limits SMS to one per 3 minutes per node.
+
+### 6.4 Vision thresholds
 
 Start with `detector.threshold: 0.70`, `high_confidence: 0.90`,
-`min_votes: 3`. Review the `suspect` events in the dashboard for a week. If
-false positives dominate, raise the threshold and require more votes; if real
-events are missed, lower them. Retrain with site-specific negatives (wind,
-animals, rangers walking past).
+`min_votes: 3`. With vibration or sound present, a single frame above threshold
+confirms; without sensors, three votes or one high-confidence frame are needed.
+Review `suspect` events for a week and retrain with site negatives.
 
 ## 7. Bench test sequence
 
-1. **Radio only:** Pico running firmware, Pi running
-   `python scripts/lora_sniff.py`. Tap the sensor; expect `N1 VIB ...`.
-2. **Range:** walk the node away with heartbeats every 15 min (or temporarily
-   lower `HEARTBEAT_INTERVAL_S` to 60) and log RSSI/SNR. RSSI above −120 dBm
-   and SNR above −7 dB usually decode.
-3. **Camera:** `python -m src.gateway --simulate-lora` and walk in front of the
-   camera. Check motion scores and snapshots under `data/events/`.
-4. **Model:** run the classifier on known images before field deployment;
-   confirm `models/labels.txt` order matches the output.
-5. **SMS:** with the SIM registered, run the gateway and force a detection;
-   confirm the SMS arrives. Watch SIM800L voltage with a meter during TX.
-6. **Power:** measure each rail under load (Pi boot + inference + SMS burst),
-   then run a 24 h soak with the dashboard open.
+1. **Rails:** set the 5.1 V and 4.0 V bucks with no load, then measure under load.
+2. **Base boot:** Pico REPL should print `LoRa ready`, `SIM registered`,
+   `monitoring`. Send `AT` from a serial terminal if registration fails.
+3. **Link + SMS:** from the Pi, `python scripts/send_test_alert.py`. The base
+   should send an SMS and the script should print `ACK ... sms=sent`.
+4. **Sensors:** run `python -m src.node --simulate-vision` with real sensors.
+   Tap the switch and clap near the KY-037; watch `[sensor]` lines.
+5. **Camera/model:** use `--simulate-sensors` and walk in front of the camera;
+   confirm snapshots under `data/events/` and correct labels.
+6. **End to end:** trigger both sensors; expect an SMS, `ACK confirmed` in the
+   Pi log, and a `detection` row with `Link = confirmed` in the dashboard.
+7. **Soak:** 24 h power test, then 3 cloudy days on solar.
 
 ## 8. Enclosure and field install
 
-- IP65 enclosures with cable glands; desiccant packs; conformal coat the Pico.
-- Antenna outside the metal enclosure, vertical, with a short coax run.
-- Camera behind a clear window; add a hood to keep rain off the lens.
-- Stake the node to a trunk at chest height, sensor rigidly coupled.
-- Label each node with its `NODE_ID`; record GPS coordinates.
-- Bring a spare Pico, LoRa module, fuse, and battery for service visits.
+- IP65 enclosures, cable glands, desiccant; conformal coat the Pico.
+- LoRa and GSM antennas outside the enclosure, vertical, separated by at least
+  30 cm. Do not coil excess coax.
+- Camera behind a clear window with a rain hood.
+- Mount the Pi node with the camera at a choke point and the vibration switch
+  rigidly coupled to what it protects.
+- Label the node with its `NODE_ID` and record GPS coordinates.
+- Bring a spare Pico, Ra-02, fuse, and SIM for service visits.
 
-## 9. Bill of materials (per deployment)
+## 9. Bill of materials (one node + base)
 
 | Item | Qty | Notes |
 |---|---|---|
-| Raspberry Pi 3B + SD card | 1 | Gateway |
-| Raspberry Pi Pico | 1+ | One per monitoring point |
-| Ra-02 SX1278 433 MHz | 2 | One per end; spares recommended |
-| SW-18010P | 1+ | Per node |
-| USB camera | 1 | Gateway |
-| SIM800L | 1 | Gateway, 2G |
+| Raspberry Pi 3B + SD card | 1 | Edge node |
+| USB camera | 1 | Edge node |
+| SW-18010P | 1 | Vibration |
+| KY-037 | 1 | Sound, DO output |
+| Raspberry Pi Pico | 1 | Base station |
+| Ra-02 SX1278 433 MHz | 2 | One per end |
+| SIM800L + SIM | 1 | Base, 2G |
 | Buck converter 5 V 3 A | 1 | Pi |
 | Buck converter 4 V 2 A | 1 | SIM800L |
-| Buck converter 5 V 1 A | 1+ | Node |
-| 12 V SLA 40-60 Ah | 1 | Gateway site |
-| 12 V SLA 7 Ah | 1+ | Node sites |
-| Solar panel 60-100 W | 1 | Gateway |
-| Solar panel 5-10 W | 1+ | Nodes |
-| Charge controller, fuses, enclosure, antenna, cabling | — | |
+| Buck converter 5 V 1 A | 1 | Pico base |
+| 12 V SLA 40-60 Ah | 1 | Pi node site |
+| Solar panel 60-100 W + controller | 1 | Pi node site |
+| 1000 µF capacitor, 1 kΩ/2 kΩ resistors, 2N2222, buzzer, LED | — | Base |
+| 100 nF capacitors, enclosure, fuses, antennas, cabling | — | Both |

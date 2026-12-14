@@ -1,16 +1,21 @@
-"""Compact LoRa packet format shared by the Pico nodes and the gateway.
+"""Compact LoRa packet format shared by the Pi node and the Pico base station.
 
-The payload is small JSON (roughly 50-80 bytes) so it fits comfortably in a
+The payload is small JSON (roughly 50-110 bytes) so it fits comfortably in a
 single LoRa packet at SF9/125 kHz and stays readable when sniffing the link.
 
 Wire keys are short to save airtime:
     m  magic "TS1"
-    t  packet type: VIB | HB | TEST
-    i  node id
+    t  packet type: ALERT | HB | TEST | ACK | VIB
+    i  sender id
     s  sequence number
-    c  vibration pulse count
+    c  vibration pulse count (legacy sensor node)
     v  battery voltage (volts)
-    u  node uptime (seconds)
+    u  uptime (seconds)
+    l  event label (e.g. logging)
+    f  confidence 0..1
+    g  sensor flags (V = vibration, S = sound)
+    a  acknowledged sequence number
+    o  1 = delivered, 0 = failed
 """
 from __future__ import annotations
 
@@ -19,8 +24,10 @@ import time
 from dataclasses import dataclass, field
 
 MAGIC = "TS1"
-KINDS = frozenset({"VIB", "HB", "TEST"})
-MAX_PAYLOAD = 200
+KINDS = frozenset({"ALERT", "HB", "TEST", "ACK", "VIB"})
+MAX_PAYLOAD = 220
+MAX_LABEL = 20
+MAX_SENSORS = 8
 
 
 @dataclass
@@ -31,6 +38,11 @@ class Packet:
     count: int = 0
     battery_v: float | None = None
     uptime_s: int | None = None
+    label: str | None = None
+    score: float | None = None
+    sensors: str | None = None
+    ack_seq: int | None = None
+    ok: bool | None = None
     rssi: float | None = None
     snr: float | None = None
     received_at: float = field(default_factory=time.time)
@@ -43,6 +55,17 @@ class Packet:
             obj["v"] = round(float(self.battery_v), 2)
         if self.uptime_s is not None:
             obj["u"] = int(self.uptime_s)
+        if self.label:
+            obj["l"] = str(self.label)[:MAX_LABEL]
+        if self.score is not None:
+            obj["f"] = round(float(self.score), 3)
+        if self.sensors:
+            obj["g"] = str(self.sensors)[:MAX_SENSORS]
+        if self.ack_seq is not None:
+            obj["a"] = int(self.ack_seq)
+        if self.ok is not None:
+            obj["o"] = 1 if self.ok else 0
+
         payload = json.dumps(obj, separators=(",", ":")).encode()
         if len(payload) > MAX_PAYLOAD:
             raise ValueError(f"packet too large: {len(payload)} bytes")
@@ -82,6 +105,22 @@ class Packet:
             return value
 
         try:
+            label = obj.get("l")
+            if label is not None:
+                if not isinstance(label, str):
+                    raise ValueError("label must be a string")
+                label = label.strip()[:MAX_LABEL] or None
+            sensors = obj.get("g")
+            if sensors is not None:
+                if not isinstance(sensors, str):
+                    raise ValueError("sensors must be a string")
+                sensors = sensors.strip()[:MAX_SENSORS] or None
+            ok_value = obj.get("o")
+            if ok_value is not None:
+                if ok_value not in (0, 1, True, False):
+                    raise ValueError("ok must be 0 or 1")
+                ok_value = bool(ok_value)
+
             return cls(
                 kind=kind,
                 node_id=node_id,
@@ -89,6 +128,11 @@ class Packet:
                 count=num("c", int, 0, 1_000_000) or 0,
                 battery_v=num("v", float, 0.0, 30.0),
                 uptime_s=num("u", int, 0, 2**31 - 1),
+                label=label,
+                score=num("f", float, 0.0, 1.0),
+                sensors=sensors,
+                ack_seq=num("a", int, 0, 2**31 - 1),
+                ok=ok_value,
                 rssi=rssi,
                 snr=snr,
             )
@@ -99,11 +143,11 @@ class Packet:
 class SeqDeduper:
     """Suppress repeated copies of the same packet.
 
-    Pico nodes transmit each alert two or three times for reliability; the
-    gateway keeps a short memory of (node, seq) so repeats count once.
+    Nodes transmit each alert until acknowledged. The base keeps a short memory
+    of (node, seq) so a retry is re-acknowledged without sending a second SMS.
     """
 
-    def __init__(self, window_s: float = 60.0, max_entries: int = 512):
+    def __init__(self, window_s: float = 600.0, max_entries: int = 512):
         self.window_s = window_s
         self.max_entries = max_entries
         self._seen: dict[tuple[str, int], float] = {}

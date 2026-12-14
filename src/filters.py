@@ -1,4 +1,4 @@
-"""Small time-based filters used by the gateway state machine."""
+"""Small time-based filters used by the edge node state machine."""
 from __future__ import annotations
 
 import time

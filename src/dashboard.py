@@ -1,10 +1,11 @@
-"""Minimal LAN dashboard for the gateway.
+"""Minimal LAN dashboard for the edge node.
 
 Served by Flask on the Pi. It shows recent events, node heartbeat status, and
 the snapshot attached to each detection so a ranger can review evidence.
 """
 from __future__ import annotations
 
+import json
 import threading
 from datetime import datetime
 from pathlib import Path
@@ -68,7 +69,7 @@ _PAGE = """<!doctype html>
   <div class="wrap">
   <table>
     <thead><tr><th>Time (local)</th><th>Node</th><th>Kind</th><th>Label</th>
-      <th>Conf</th><th>Battery</th><th>RSSI</th><th>Snapshot</th></tr></thead>
+      <th>Conf</th><th>Battery</th><th>RSSI</th><th>Link</th><th>Snapshot</th></tr></thead>
     <tbody>
     {% for e in events %}
     <tr>
@@ -79,11 +80,12 @@ _PAGE = """<!doctype html>
       <td>{% if e.score is not none %}{{ '%.0f'|format(e.score * 100) }}%{% else %}-{% endif %}</td>
       <td>{% if e.battery_v is not none %}{{ '%.2f'|format(e.battery_v) }} V{% else %}-{% endif %}</td>
       <td>{% if e.rssi is not none %}{{ '%.0f'|format(e.rssi) }} dBm{% else %}-{% endif %}</td>
+      <td>{{ e.delivery }}</td>
       <td>{% if e.image_path %}<a href="/events/{{ e.id }}/image" target="_blank">
           <img class="thumb" src="/events/{{ e.id }}/image" alt="snapshot"></a>{% else %}-{% endif %}</td>
     </tr>
     {% else %}
-    <tr><td colspan="8" class="muted">No events yet.</td></tr>
+    <tr><td colspan="9" class="muted">No events yet.</td></tr>
     {% endfor %}
     </tbody>
   </table>
@@ -125,6 +127,14 @@ def create_app(store: EventStore, snapshot_dir: str | Path) -> Flask:
             event["local_time"] = (
                 datetime.fromtimestamp(ts).strftime("%d %b %H:%M:%S") if ts else "-"
             )
+            event["delivery"] = "-"
+            if event.get("meta"):
+                try:
+                    event["delivery"] = json.loads(event["meta"]).get(
+                        "delivery", "-"
+                    )
+                except ValueError:
+                    pass
         return render_template_string(
             _PAGE,
             events=events,

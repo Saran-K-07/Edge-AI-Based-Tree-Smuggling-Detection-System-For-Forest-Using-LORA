@@ -1,1 +1,1 @@
-"""Edge AI tree-smuggling detection gateway."""
+"""Edge AI tree-smuggling detection edge node."""

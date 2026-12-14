@@ -1,8 +1,11 @@
-"""LoRa link for the gateway (SX1278 / Ra-02 over SPI).
+"""LoRa link for the Pi edge node (SX1278 / Ra-02 over SPI).
 
-Uses Adafruit Blinka + CircuitPython RFM9x, which talks to the SX1276/77/78/79
-family (the Ra-02 is an SX1278). DIO0 wiring is not required because packets
-are received by polling the IRQ flags.
+The Pi sends ALERT/HB packets and listens for ACKs from the Pico base station.
+One worker thread owns the radio: it drains a transmit queue first, then polls
+for received packets. This avoids concurrent SPI access from several threads.
+
+Uses Adafruit Blinka + CircuitPython RFM9x (SX1276/77/78/79 family). DIO0 is
+not required because packets are received by polling the IRQ flags.
 
 Wiring (Raspberry Pi 3B):
     Ra-02 3.3V  -> pin 1  (3V3)
@@ -17,7 +20,6 @@ Wiring (Raspberry Pi 3B):
 from __future__ import annotations
 
 import queue
-import random
 import threading
 import time
 from typing import Callable
@@ -30,7 +32,8 @@ class LoraLink:
         self.cfg = cfg
         self.log = logger
         self.simulate = bool(simulate or not cfg.lora.enabled)
-        self._queue: queue.Queue[Packet] = queue.Queue(maxsize=256)
+        self._rx: queue.Queue[Packet] = queue.Queue(maxsize=256)
+        self._tx: queue.Queue[Packet] = queue.Queue(maxsize=64)
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._radio = None
@@ -38,7 +41,8 @@ class LoraLink:
     def start(self) -> None:
         if self.simulate:
             self.log("[lora] SIMULATION mode - no radio hardware in use")
-        self._thread = threading.Thread(target=self._run, name="lora-rx", daemon=True)
+            return
+        self._thread = threading.Thread(target=self._run, name="lora", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:
@@ -47,9 +51,32 @@ class LoraLink:
             self._thread.join(timeout=2)
         self._close()
 
+    def send(self, packet: Packet) -> bool:
+        """Queue a packet for transmission. Returns False if the queue is full."""
+        if self.simulate:
+            self.log(f"[lora] TX {packet.kind} seq={packet.seq} (simulated)")
+            if packet.kind in ("ALERT", "TEST"):
+                self._rx.put_nowait(
+                    Packet(
+                        kind="ACK",
+                        node_id="B-SIM",
+                        ack_seq=packet.seq,
+                        ok=True,
+                        rssi=-90.0,
+                        snr=7.0,
+                    )
+                )
+            return True
+        try:
+            self._tx.put_nowait(packet)
+            return True
+        except queue.Full:
+            self.log("[lora] TX queue full, dropping packet")
+            return False
+
     def get(self, timeout: float | None = None) -> Packet | None:
         try:
-            return self._queue.get(timeout=timeout)
+            return self._rx.get(timeout=timeout)
         except queue.Empty:
             return None
 
@@ -83,71 +110,34 @@ class LoraLink:
         self._radio = None
 
     def _run(self) -> None:
-        if self.simulate:
-            self._run_simulation()
-            return
         while not self._stop.is_set():
             try:
                 if self._radio is None:
                     self._open()
-                raw = self._radio.receive(timeout=1.0)
+
+                try:
+                    packet = self._tx.get_nowait()
+                except queue.Empty:
+                    packet = None
+
+                if packet is not None:
+                    self._radio.send(packet.encode())
+                    self.log(f"[lora] TX {packet.kind} seq={packet.seq}")
+                    continue
+
+                raw = self._radio.receive(timeout=0.4)
                 if not raw:
                     continue
-                packet = Packet.decode(
+                received = Packet.decode(
                     raw,
                     rssi=getattr(self._radio, "last_rssi", None),
                     snr=getattr(self._radio, "last_snr", None),
                 )
-                if packet is None:
+                if received is None:
                     self.log(f"[lora] dropped malformed packet: {raw[:80]!r}")
                     continue
-                self._enqueue(packet)
+                self._rx.put_nowait(received)
             except Exception as exc:  # hardware or SPI failure: back off and retry
-                self.log(f"[lora] receive error: {exc!r}; retrying in 5 s")
+                self.log(f"[lora] radio error: {exc!r}; retrying in 5 s")
                 self._close()
                 self._stop.wait(5)
-
-    def _run_simulation(self) -> None:
-        sim = self.cfg.simulate
-        vibe_interval = max(5.0, float(sim.vibe_interval_s))
-        hb_interval = max(60.0, float(sim.heartbeat_interval_s))
-        next_vibe = time.monotonic() + 3.0
-        next_hb = time.monotonic() + hb_interval
-        seq = 0
-        while not self._stop.is_set():
-            now = time.monotonic()
-            if now >= next_vibe:
-                seq += 1
-                packet = Packet(
-                    kind="VIB",
-                    node_id="N-SIM",
-                    seq=seq,
-                    count=random.randint(8, 25),
-                    battery_v=12.6,
-                    uptime_s=int(now),
-                    rssi=-92.0,
-                    snr=7.5,
-                )
-                self._enqueue(packet)
-                next_vibe = now + vibe_interval * random.uniform(0.8, 1.2)
-            if now >= next_hb:
-                seq += 1
-                self._enqueue(
-                    Packet(
-                        kind="HB",
-                        node_id="N-SIM",
-                        seq=seq,
-                        battery_v=12.6,
-                        uptime_s=int(now),
-                        rssi=-95.0,
-                        snr=6.0,
-                    )
-                )
-                next_hb = now + hb_interval
-            self._stop.wait(0.2)
-
-    def _enqueue(self, packet: Packet) -> None:
-        try:
-            self._queue.put_nowait(packet)
-        except queue.Full:
-            self.log("[lora] queue full, dropping packet")
