@@ -1,0 +1,15 @@
+# Raspberry Pi gateway (Python 3.11+)
+# Camera / inference
+opencv-python-headless>=4.9
+numpy>=1.24
+# TFLite runtime: use whichever wheel your Pi/Python supports. The detector
+# also accepts ai-edge-litert or a full TensorFlow install as a fallback.
+tflite-runtime>=2.14 ; platform_machine == "aarch64"
+# ai-edge-litert>=2.1
+PyYAML>=6.0
+Flask>=3.0
+pyserial>=3.5
+
+# LoRa SX1278 (Ra-02) over SPI
+adafruit-blinka>=8.40
+adafruit-circuitpython-rfm9x>=2.2

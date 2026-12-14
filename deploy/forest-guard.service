@@ -1,0 +1,16 @@
+[Unit]
+Description=Forest Guard tree-smuggling gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=pi
+WorkingDirectory=/home/pi/Edge-AI
+ExecStart=/home/pi/Edge-AI/.venv/bin/python -m src.gateway --config config.yaml
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

@@ -18,8 +18,12 @@ models/*.safetensors
 models/*.onnx
 models/*.tflite
 models/*.h5
+models/*.keras
 checkpoints/
 runs/
+
+# Local configuration (phone numbers, site secrets)
+config.yaml
 
 # Datasets (large / licensed)
 data/
@@ -37,3 +41,7 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Tooling
+.pytest_cache/
+*.log

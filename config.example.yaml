@@ -1,0 +1,65 @@
+# Copy to config.yaml and edit. config.yaml is gitignored.
+lora:
+  enabled: true
+  frequency_mhz: 433.0
+  spreading_factor: 9      # 7-12. Higher = longer range, slower
+  bandwidth_khz: 125
+  coding_rate: 5           # 5 = 4/5, 8 = 4/8
+  tx_power_dbm: 17
+  preamble: 8
+  sync_word: 0x12          # must match firmware
+  cs_pin: CE0              # Pi GPIO8
+  reset_pin: D25           # Pi GPIO25
+
+camera:
+  index: 0                 # /dev/video0
+  width: 640
+  height: 480
+  rotation: 0              # 0, 90, 180, 270
+  fps: 10
+  motion_threshold: 6.0    # mean abs diff on 64x64 grayscale
+
+detector:
+  model_path: models/tree_smuggling.tflite
+  labels_path: models/labels.txt
+  input_size: 128
+  threshold: 0.70          # per-frame confidence to count a vote
+  high_confidence: 0.90    # single frame this high confirms
+  alert_classes:
+    - logging              # chainsaw / axe / felling activity
+  vote_window_s: 30
+  min_votes: 3
+
+alerts:
+  sms_enabled: false
+  sim800_port: /dev/serial0
+  sim800_baud: 9600
+  phone_numbers: []        # e.g. ["+919876543210"]
+  webhook_url: ""          # optional HTTP POST (WiFi/cloud)
+  cooldown_s: 180
+  alert_unconfirmed: false # SMS on vibration without visual confirmation
+  low_battery_v: 11.8      # 12 V pack threshold, set to 3.4 for 5 V nodes
+  low_battery_cooldown_s: 21600
+
+vision:
+  periodic_interval_s: 15  # periodic motion-gated checks
+  burst_frames: 4          # frames captured after a vibration trigger
+  burst_spacing_s: 0.7
+
+storage:
+  db_path: data/events.db
+  snapshot_dir: data/events
+
+dashboard:
+  enabled: true
+  host: 0.0.0.0
+  port: 5000
+
+gateway:
+  node_id: G1
+
+simulate:
+  lora: false              # generate fake vibration packets
+  vision: false            # fake detections (demo only)
+  vibe_interval_s: 25
+  heartbeat_interval_s: 300
