@@ -22,13 +22,15 @@ camera:
 
 sensors:
   simulate_interval_s: 30  # demo mode only
+  debug: false             # log raw per-second sensor stats for calibration
   fusion_delay_s: 0.8      # wait briefly so vibration + sound share one burst
   trigger_cooldown_s: 30
   vibration:
-    pin: D17               # SW-18010P, pin 11
-    active_low: true       # switch closes to GND
+    pin: D17               # SW-420 DO or bare switch, pin 11
+    active_low: true       # typical SW-420 module: DO low while vibrating
     debounce_ms: 5
     threshold: 8           # pulses per 1 s window
+    active_ratio_threshold: 0.15  # or DO active for 15% of the window
     windows: 2             # consecutive windows above threshold
     cooldown_s: 60
   sound:

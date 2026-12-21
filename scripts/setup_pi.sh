@@ -20,6 +20,6 @@ fi
 echo
 echo "Next steps:"
 echo "  1. sudo raspi-config -> Interface -> Camera: enable (if using a CSI camera)"
-echo "  2. Wire the Ra-02, SW-18010P and KY-037 (docs/HARDWARE.md)"
+echo "  2. Wire the Ra-02, SW-420 and KY-037 (docs/HARDWARE.md)"
 echo "  3. Flash firmware/pico_base to the Pico and set PHONE_NUMBERS"
 echo "  4. Run:  source .venv/bin/activate && python -m src.node"

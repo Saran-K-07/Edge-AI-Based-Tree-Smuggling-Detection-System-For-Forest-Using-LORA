@@ -46,6 +46,7 @@ DEFAULTS: dict = {
     },
     "sensors": {
         "simulate_interval_s": 30,
+        "debug": False,
         "fusion_delay_s": 0.8,
         "trigger_cooldown_s": 30,
         "vibration": {
@@ -53,6 +54,7 @@ DEFAULTS: dict = {
             "active_low": True,
             "debounce_ms": 5,
             "threshold": 8,
+            "active_ratio_threshold": 0.15,
             "windows": 2,
             "cooldown_s": 60,
         },

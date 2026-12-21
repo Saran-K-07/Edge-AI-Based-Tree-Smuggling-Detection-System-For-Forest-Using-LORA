@@ -16,7 +16,7 @@ without changing the radio link.
  Pi 3B edge node (covers a region)          Pico base station (ranger post)
  ┌──────────────────────────────┐          ┌──────────────────────────────┐
  │ USB camera ─┐                │          │ Ra-02 RX                     │
- │ SW-18010P  ─┼─► sensor fusion│          │   ↓                          │
+ │ SW-420     ─┼─► sensor fusion│          │   ↓                          │
  │ KY-037     ─┘       ↓        │  LoRa    │ duplicate check              │
  │              TFLite vision   │  433 MHz │   ↓                          │
  │                     ↓        ├─────────►│ SIM800L (UART) ─► SMS        │
@@ -44,7 +44,7 @@ without changing the radio link.
 |---|---|
 | Raspberry Pi 3B | Edge node: camera, sensors, TFLite inference, dashboard |
 | USB camera | Visual confirmation at the watched trail/clearing |
-| SW-18010P | Vibration switch (chainsaw, axe, vehicle) on GPIO17 |
+| SW-420 | Vibration sensor (LM393 module DO or bare switch) on GPIO17 |
 | KY-037 | Sound sensor, digital output (DO) on GPIO27 |
 | Ra-02 / SX1278 ×2 | 433 MHz link, one on the Pi, one on the Pico |
 | Raspberry Pi Pico | Base station: LoRa RX, SIM800L control, ACK |
@@ -135,7 +135,9 @@ journalctl -u forest-guard -f
 | `lora.frequency_mhz` | 433.0 for Ra-02; must match base firmware |
 | `lora.spreading_factor` | 9 default. 12 = best range, slower |
 | `sensors.vibration.threshold` | Pulses per second that count as an event |
+| `sensors.vibration.active_ratio_threshold` | Share of a second DO must stay active (module output) |
 | `sensors.sound.ratio_threshold` | Fraction of a second the KY-037 DO must be active |
+| `sensors.debug` | Log raw per-second sensor stats for calibration |
 | `sensors.fusion_delay_s` | Window that lets vibration + sound share one burst |
 | `camera.motion_threshold` | Mean frame difference that triggers inference |
 | `detector.threshold` | Per-frame confidence to count as a vote |
@@ -153,6 +155,11 @@ journalctl -u forest-guard -f
 - **Sound sensor:** the KY-037 comparator potentiometer sets sensitivity. The Pi
   has no ADC, so only the digital `DO` output is used. A sustained chainsaw
   produces a high duty cycle; wind and rain usually do not.
+- **Vibration sensor:** the SW-420 either as a bare 2-pin switch or as the
+  common LM393 module. The module's `DO` typically idles high and goes low
+  while vibrating; set `active_low: false` if yours pulses high instead. The
+  node counts edges and also checks how long `DO` stays active, covering both
+  styles. Set `sensors.debug: true` to log raw pulse/ratio values while tuning.
 - **Range:** SF9/125 kHz is typically 2-4 km line of sight; SF12 can reach
   8-10 km at the cost of airtime. Keep antennas vertical and clear.
 - **Power:** the Pi node draws 3.5-6 W continuously, so plan a 60-100 W panel

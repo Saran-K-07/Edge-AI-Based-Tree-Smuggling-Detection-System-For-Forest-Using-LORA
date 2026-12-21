@@ -13,7 +13,7 @@ calibration, and the bench test sequence.
  Pi 3B edge node (region)                     Pico base (ranger post)
  ┌──────────────────────────────┐             ┌──────────────────────────────┐
  │ USB camera                   │             │ Ra-02 RX                     │
- │ SW-18010P  -> GPIO17         │   433 MHz   │   ↓                          │
+ │ SW-420 DO  -> GPIO17         │   433 MHz   │   ↓                          │
  │ KY-037 DO  -> GPIO27         │  ┌────────┐ │ SIM800L (UART0) -> SMS       │
  │ Ra-02 TX/RX <────────────────┼──┤ LoRa   ├─┼─> ACK back to node          │
  │ 12 V -> 5.1 V buck -> Pi     │  └────────┘ │ 5 V buck / USB + 4 V SIM buck│
@@ -58,18 +58,38 @@ before transmitting.
 Add 100 µF + 100 nF across the Ra-02 3.3 V/GND pins near the module. The driver
 polls IRQ flags, so DIO0 is not required.
 
-### 3.2 Vibration switch (SW-18010P)
+### 3.2 Vibration sensor (SW-420)
+
+The SW-420 comes in two forms. Both work with `pin: D17`; pick the wiring that
+matches your part.
+
+**LM393 comparator module** (most common: 3 pins, sensitivity potentiometer):
+
+| SW-420 module | Pi pin |
+|---|---|
+| VCC | 1 or 17 (3V3) — power at 3.3 V so DO is Pi-safe |
+| GND | 6 (GND) |
+| DO  | GPIO17 (pin 11) |
+
+Turn the potentiometer until the module LED is off at rest. The common boards
+pull `DO` low while vibrating, so keep `active_low: true`; if yours idles low
+and pulses high, set `active_low: false`. Confirm with `sensors.debug: true`.
+
+**Bare 2-pin switch:**
 
 ```
-SW-18010P leg 1 ──── GND
-SW-18010P leg 2 ──── GPIO17 (pin 11), internal pull-up
+SW-420 leg 1 ──── GND
+SW-420 leg 2 ──── GPIO17 (pin 11), internal pull-up
 ```
 
 Add a 100 nF capacitor from GPIO17 to GND for contact debounce. The switch is
-passive, so GPIO17 never sees more than 3.3 V. Set `active_low: true`,
-`pin: D17`.
+passive, so GPIO17 never sees more than 3.3 V. Keep `active_low: true`.
 
-Mount the switch rigidly to the trunk, post, or fence the node protects — not to
+The node counts edges per second and also measures the share of each second the
+input is active (`active_ratio_threshold`), so both a chattering bare switch and
+a module whose output stays asserted trigger reliably.
+
+Mount the sensor rigidly to the trunk, post, or fence the node protects — not to
 loose branches.
 
 ### 3.3 Sound sensor (KY-037)
@@ -180,11 +200,13 @@ high-risk hours) or move to a Pi Zero 2 W later.
 
 ### 6.1 Vibration
 
-1. Install the node and open the Pi log.
-2. Leave it for 10 minutes in normal wind; note the highest pulses/second.
-3. Tap the trunk rhythmically and note the counts.
-4. Set `sensors.vibration.threshold` between the two, keep `windows: 2`, and
-   raise it in windy sites.
+1. Install the node with `sensors.debug: true` and open the Pi log.
+2. Leave it for 10 minutes in normal wind; note the highest pulses/s and active
+   ratio.
+3. Tap the trunk rhythmically and note the same numbers.
+4. Set `sensors.vibration.threshold` (pulses/s) and
+   `sensors.vibration.active_ratio_threshold` (share of a second active) between
+   the two, keep `windows: 2`, and raise them in windy sites.
 
 ### 6.2 Sound (KY-037)
 
@@ -239,7 +261,7 @@ Review `suspect` events for a week and retrain with site negatives.
 |---|---|---|
 | Raspberry Pi 3B + SD card | 1 | Edge node |
 | USB camera | 1 | Edge node |
-| SW-18010P | 1 | Vibration |
+| SW-420 | 1 | Vibration (module DO or bare switch) |
 | KY-037 | 1 | Sound, DO output |
 | Raspberry Pi Pico | 1 | Base station |
 | Ra-02 SX1278 433 MHz | 2 | One per end |

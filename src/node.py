@@ -2,7 +2,7 @@
 
 Flow
 ----
-1. The SW-18010P vibration switch and the KY-037 sound sensor produce events.
+1. The SW-420 vibration sensor and the KY-037 sound sensor produce events.
 2. Events are fused for a short window, then the camera captures a burst.
 3. Frames are classified; sensor evidence lowers the confirmation bar.
 4. A confirmed detection is stored with a snapshot and sent as an ALERT packet
