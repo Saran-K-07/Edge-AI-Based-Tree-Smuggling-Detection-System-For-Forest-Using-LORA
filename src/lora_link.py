@@ -89,7 +89,14 @@ class LoraLink:
 
         lora_cfg = self.cfg.lora
         spi = busio.SPI(board.SCK, MOSI=board.MOSI, MISO=board.MISO)
-        cs = digitalio.DigitalInOut(getattr(board, lora_cfg.cs_pin))
+        # On recent Raspberry Pi kernels the SPI driver claims CE0/CE1 as its
+        # hardware chip-select, so requesting the same pin through libgpiod
+        # fails with EBUSY. SPIDevice accepts cs=None and spidev toggles the
+        # kernel-managed CE line automatically for /dev/spidev0.0.
+        if lora_cfg.cs_pin in ("CE0", "CE1"):
+            cs = None
+        else:
+            cs = digitalio.DigitalInOut(getattr(board, lora_cfg.cs_pin))
         reset = digitalio.DigitalInOut(getattr(board, lora_cfg.reset_pin))
 
         radio = adafruit_rfm9x.RFM9x(spi, cs, reset, float(lora_cfg.frequency_mhz))

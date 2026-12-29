@@ -3,7 +3,7 @@
 set -euo pipefail
 
 sudo apt-get update
-sudo apt-get install -y python3-venv python3-pip libopenjp2-7 libatlas-base-dev \
+sudo apt-get install -y python3-venv python3-pip libopenjp2-7 \
   || sudo apt-get install -y python3-venv python3-pip libopenjp2-7 python3-numpy
 
 python3 -m venv .venv
