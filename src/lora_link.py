@@ -82,24 +82,65 @@ class LoraLink:
 
     # ------------------------------------------------------------------ radio
     def _open(self) -> None:
-        import board
-        import busio
-        import digitalio
         import adafruit_rfm9x
+        import board
+        import digitalio
+        import spidev
 
         lora_cfg = self.cfg.lora
-        spi = busio.SPI(board.SCK, MOSI=board.MOSI, MISO=board.MISO)
-        # On recent Raspberry Pi kernels the SPI driver claims CE0/CE1 as its
-        # hardware chip-select, so requesting the same pin through libgpiod
-        # fails with EBUSY. SPIDevice accepts cs=None and spidev toggles the
-        # kernel-managed CE line automatically for /dev/spidev0.0.
-        if lora_cfg.cs_pin in ("CE0", "CE1"):
-            cs = None
-        else:
-            cs = digitalio.DigitalInOut(getattr(board, lora_cfg.cs_pin))
+        cs_index = {"CE0": 0, "CE1": 1}.get(lora_cfg.cs_pin)
+        if cs_index is None:
+            raise ValueError(
+                f"LoRa cs_pin must be CE0 or CE1 (hardware SPI CS), got {lora_cfg.cs_pin!r}"
+            )
         reset = digitalio.DigitalInOut(getattr(board, lora_cfg.reset_pin))
 
-        radio = adafruit_rfm9x.RFM9x(spi, cs, reset, float(lora_cfg.frequency_mhz))
+        class _HardwareCsRFM9x(adafruit_rfm9x.RFM9x):
+            """RFM9x using one spidev transfer per SX127x operation.
+
+            The kernel SPI driver owns CE0/CE1 and toggles the hardware chip
+            select per ioctl. The stock Blinka driver drives CS through a GPIO
+            (fails with EBUSY on kernels >= 6.6) and splits reads/writes across
+            two ioctls; deasserting CS between address and data resets the
+            SX127x transaction and returns 0x00. Single xfer2 transfers keep
+            CS asserted for the whole register/FIFO access.
+            """
+
+            def __init__(self, reset_pin, frequency_mhz: float, baudrate: int = 5_000_000):
+                raw = spidev.SpiDev()
+                raw.open(0, cs_index)
+                raw.max_speed_hz = baudrate
+                raw.mode = 0
+                self._raw = raw
+                # Parent builds an unused SPIDevice; all radio I/O goes
+                # through the overridden _read_into/_write_from/_write_u8.
+                super().__init__(None, None, reset_pin, frequency_mhz, baudrate=baudrate)
+
+            def _transfer(self, data: list[int]) -> list[int]:
+                return self._raw.xfer2(data)
+
+            def _read_into(self, address, buf, length=None) -> None:
+                if length is None:
+                    length = len(buf)
+                resp = self._transfer([address & 0x7F] + [0x00] * length)
+                for i in range(length):
+                    buf[i] = resp[i + 1]
+
+            def _write_from(self, address, buf, length=None) -> None:
+                if length is None:
+                    length = len(buf)
+                self._transfer([(address | 0x80) & 0xFF] + [buf[i] for i in range(length)])
+
+            def _write_u8(self, address, val) -> None:
+                self._transfer([(address | 0x80) & 0xFF, val & 0xFF])
+
+            def close(self) -> None:
+                raw = getattr(self, "_raw", None)
+                if raw is not None:
+                    raw.close()
+                    self._raw = None
+
+        radio = _HardwareCsRFM9x(reset, float(lora_cfg.frequency_mhz))
         radio.tx_power = int(lora_cfg.tx_power_dbm)
         radio.spreading_factor = int(lora_cfg.spreading_factor)
         radio.signal_bandwidth = int(float(lora_cfg.bandwidth_khz) * 1000)
@@ -116,6 +157,11 @@ class LoraLink:
         )
 
     def _close(self) -> None:
+        if self._radio is not None:
+            try:
+                self._radio.close()
+            except Exception:
+                pass
         self._radio = None
 
     def _run(self) -> None:
