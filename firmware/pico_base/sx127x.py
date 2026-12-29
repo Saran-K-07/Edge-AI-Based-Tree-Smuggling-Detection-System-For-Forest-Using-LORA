@@ -77,6 +77,7 @@ class SX127x:
         self.last_rssi = None
         self.last_snr = None
         self.version = None
+        self._rx_cont = False
 
     # ------------------------------------------------------------------- SPI
     def _read(self, address):
@@ -176,6 +177,7 @@ class SX127x:
         if len(payload) > 255:
             raise ValueError("payload exceeds 255 bytes")
 
+        self._rx_cont = False
         self._set_mode(_MODE_STANDBY)
         self._write(_REG_FIFO_ADDR_PTR, 0x00)
         self._write(_REG_FIFO_TX_BASE_ADDR, 0x00)
@@ -197,18 +199,22 @@ class SX127x:
 
     # -------------------------------------------------------------------- RX
     def receive(self, timeout_ms=1000):
-        self._set_mode(_MODE_RX_CONT)
-        self._write(_REG_IRQ_FLAGS, 0xFF)
+        if not self._rx_cont:
+            self._set_mode(_MODE_RX_CONT)
+            self._write(_REG_IRQ_FLAGS, 0xFF)
+            self._rx_cont = True
         start = time.ticks_ms()
         while True:
             flags = self._read(_REG_IRQ_FLAGS)
             if flags & _IRQ_RX_DONE:
                 break
             if time.ticks_diff(time.ticks_ms(), start) > timeout_ms:
-                self._set_mode(_MODE_STANDBY)
+                # Stay in continuous RX. Dropping to standby here can abort a
+                # packet that is midway through reception and lose it.
                 return None
             time.sleep_ms(2)
 
+        self._rx_cont = False
         self._write(_REG_IRQ_FLAGS, _IRQ_RX_DONE)
         self.last_rssi = self._read(_REG_PKT_RSSI_VALUE) - 157
         snr = self._read(_REG_PKT_SNR_VALUE)
