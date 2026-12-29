@@ -5,7 +5,14 @@ Set PHONE_NUMBERS before deployment.
 """
 
 BASE_ID = "B1"
-PHONE_NUMBERS = ["+91XXXXXXXXXX"]   # add one or more ranger numbers
+
+# Optional local override: create config_local.py with
+#   PHONE_NUMBERS = ["+91XXXXXXXXXX"]
+# on the Pico (and locally) so real phone numbers stay out of git.
+try:
+    from config_local import PHONE_NUMBERS
+except ImportError:
+    PHONE_NUMBERS = ["+91XXXXXXXXXX"]   # placeholder; add ranger numbers
 
 # LoRa / Ra-02
 LORA_FREQUENCY = 433_000_000
@@ -30,6 +37,9 @@ SIM800_RX_PIN = 1
 SIM800_BAUD = 9600
 SIM800_RETRIES = 2
 NETWORK_TIMEOUT_S = 60
+
+# Serial monitor / status
+STATUS_INTERVAL_S = 10
 
 DEDUPE_WINDOW_S = 600
 LED_PIN = 25

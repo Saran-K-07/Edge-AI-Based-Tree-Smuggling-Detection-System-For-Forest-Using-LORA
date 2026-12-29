@@ -25,8 +25,8 @@ from config import (
     LORA_CODING_RATE, LORA_SYNC_WORD, LORA_TX_POWER, LORA_PREAMBLE,
     SCK_PIN, MOSI_PIN, MISO_PIN, CS_PIN, RESET_PIN,
     SIM800_UART_ID, SIM800_TX_PIN, SIM800_RX_PIN, SIM800_BAUD,
-    SIM800_RETRIES, NETWORK_TIMEOUT_S, DEDUPE_WINDOW_S,
-    LED_PIN, BUZZER_PIN,
+    SIM800_RETRIES, NETWORK_TIMEOUT_S, STATUS_INTERVAL_S,
+    DEDUPE_WINDOW_S, LED_PIN, BUZZER_PIN,
 )
 from sx127x import SX127x
 from sim800 import SIM800
@@ -95,9 +95,9 @@ def init_sim():
         return modem, False
     if modem.wait_for_network(NETWORK_TIMEOUT_S):
         print("SIM registered, signal", modem.signal_quality())
-    else:
-        print("SIM not registered yet; SMS will be retried per alert")
-    return modem, True
+        return modem, True
+    print("SIM not registered yet; SMS will be retried per alert")
+    return modem, False
 
 
 def send_ack(node_id, seq, ok):
@@ -146,21 +146,39 @@ def format_alert(packet, modem):
 
 def send_alert_sms(packet, modem):
     global sms_ready
-    if not sms_ready:
-        sms_ready = modem.init() and modem.wait_for_network(20)
-    if not sms_ready:
+    if not PHONE_NUMBERS:
+        print("SMS failed: no PHONE_NUMBERS configured")
         return False
+    for number in PHONE_NUMBERS:
+        if "X" in str(number).upper():
+            print("SMS failed: replace placeholder phone number in config.py")
+            return False
+
+    if not sms_ready:
+        print("SMS: initializing SIM800L...")
+        if not modem.init():
+            print("SMS failed: SIM800L not responding")
+            return False
+        if not modem.wait_for_network(NETWORK_TIMEOUT_S):
+            print("SMS failed: SIM not registered")
+            return False
+        print("SIM registered, signal", modem.signal_quality())
+        sms_ready = True
 
     message = format_alert(packet, modem)
     print("SMS:", message)
+    sent = False
     for number in PHONE_NUMBERS:
         for attempt in range(SIM800_RETRIES):
             if modem.send_sms(number, message):
                 print("SMS sent to", number)
-                return True
+                sent = True
+                break
             print("SMS attempt", attempt + 1, "failed for", number)
             time.sleep(2)
-    return False
+        else:
+            print("SMS failed for", number)
+    return sent
 
 
 def prune_seen(now):
@@ -170,16 +188,23 @@ def prune_seen(now):
             del seen[key]
 
 
+print("=" * 48)
+print("Forest Guard Pico base - serial monitor active")
+print("=" * 48)
 radio = init_lora()
 modem, sms_ready = init_sim()
 
 print("Forest Guard base", BASE_ID, "monitoring LoRa")
+print("[monitor] waiting for LoRa packets...")
+print("=" * 48)
 beep(1, 120)
 led.value(1)
 time.sleep_ms(200)
 led.value(0)
 
+started_ms = time.ticks_ms()
 last_blink = time.ticks_ms()
+last_status = time.ticks_ms()
 
 while True:
     raw = radio.receive(timeout_ms=500)
@@ -188,6 +213,13 @@ while True:
     if time.ticks_diff(now, last_blink) > 5000:
         led.value(1 if not led.value() else 0)
         last_blink = now
+
+    if time.ticks_diff(now, last_status) >= STATUS_INTERVAL_S * 1000:
+        print("[monitor] LoRa listening | uptime=%ds | sms=%s" % (
+            time.ticks_diff(now, started_ms) // 1000,
+            "ready" if sms_ready else "not-ready",
+        ))
+        last_status = now
 
     if raw is None:
         continue
@@ -204,6 +236,11 @@ while True:
     kind = packet.get("t")
     node_id = str(packet.get("i", "?"))
     seq = int(packet.get("s", 0))
+    rssi = getattr(radio, "last_rssi", None)
+    snr = getattr(radio, "last_snr", None)
+    print("[lora] RX %s seq=%s from %s rssi=%s snr=%s" % (
+        kind, seq, node_id, rssi, snr,
+    ))
 
     if kind == "ACK":
         continue

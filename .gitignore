@@ -24,6 +24,7 @@ runs/
 
 # Local configuration (phone numbers, site secrets)
 config.yaml
+firmware/pico_base/config_local.py
 
 # Datasets (large / licensed)
 data/
