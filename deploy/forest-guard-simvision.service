@@ -1,0 +1,17 @@
+[Unit]
+Description=Forest Guard Pi edge node (simulated vision)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=dharshan
+Group=dharshan
+WorkingDirectory=/home/dharshan/edge-ai
+ExecStart=/home/dharshan/edge-ai/scripts/run_pi_simvision.sh
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
