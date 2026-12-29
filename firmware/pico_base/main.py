@@ -32,6 +32,8 @@ from sx127x import SX127x
 from sim800 import SIM800
 
 MAGIC = "TS1"
+# adafruit_rfm9x on the Pi uses RadioHead framing: 4 header bytes before JSON.
+RADIOHEAD_HEADER = bytes((0xFF, 0x01, 0x00, 0x00))
 led = machine.Pin(LED_PIN, machine.Pin.OUT)
 buzzer = machine.Pin(BUZZER_PIN, machine.Pin.OUT)
 seen = {}
@@ -108,7 +110,16 @@ def send_ack(node_id, seq, ok):
         "o": 1 if ok else 0,
     }
     payload = json.dumps(packet, separators=(",", ":")).encode()
-    radio.send(payload)
+    radio.send(RADIOHEAD_HEADER + payload)
+
+
+def unwrap_payload(raw):
+    """Accept frames from the Pi (RadioHead header) or raw JSON frames."""
+    if raw and raw[:1] == b"{":
+        return raw
+    if raw and len(raw) > 4:
+        return raw[4:]
+    return raw
 
 
 def sensor_text(flags):
@@ -181,6 +192,7 @@ while True:
     if raw is None:
         continue
 
+    raw = unwrap_payload(raw)
     try:
         packet = json.loads(raw)
     except ValueError:

@@ -99,7 +99,9 @@ class LoraLink:
         radio.coding_rate = int(lora_cfg.coding_rate)
         radio.preamble_length = int(lora_cfg.preamble)
         radio.enable_crc = True
-        radio.node = int(lora_cfg.sync_word)
+        # adafruit_rfm9x always prepends/strips a 4-byte RadioHead header.
+        # Use broadcast address so incoming headers are accepted and stripped.
+        radio.node = 0xFF
         self._radio = radio
         self.log(
             f"[lora] radio ready: {lora_cfg.frequency_mhz} MHz "
